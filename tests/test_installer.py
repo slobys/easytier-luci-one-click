@@ -80,7 +80,7 @@ class InstallerTests(unittest.TestCase):
     def save_release(self):
         (self.root / 'release.json').write_text(json.dumps(self.release, separators=(',', ':')))
 
-    def run_code(self, code, success=True, confirm_remove=False):
+    def run_code(self, code, success=True, confirm_remove=False, confirmation=b'REMOVE\n'):
         setup = f'''
 PM={"opkg" if self.ext == "ipk" else "apk"}; EXT={self.ext}; ARCH=x86_64; SDK={self.sdk}
 root_only() {{ :; }}
@@ -103,7 +103,7 @@ apk() {{ if [ "$1" = version ]; then echo '<'; else touch '{self.root}/installed
         if confirm_remove:
             master, slave = pty.openpty()
             try:
-                os.write(master, b'REMOVE\n')
+                os.write(master, confirmation)
                 run = subprocess.run(command, stdin=slave, env=self.env,
                                      text=True, capture_output=True, timeout=10)
             finally:
@@ -302,6 +302,21 @@ opkg() { return 0; }; CORE=none; install_packages''', False)
         self.assertEqual((archive / stale_file.name).read_text(), 'legacy config\n')
         self.assertEqual(os.readlink(archive / stale_link.name), 'missing-target')
         self.assertEqual(config.read_text(), 'current config\n')
+
+    def test_purge_clears_live_config_but_keeps_backups(self):
+        uci = self.root / 'etc/config/easytier'
+        core = self.root / 'etc/easytier/config.toml'
+        uci.write_text('old instance\n')
+        core.write_text('old node\n')
+        out = self.run_code('installed_version() { :; }; uninstall purge',
+                            confirm_remove=True, confirmation=b'PURGE\n')
+        self.assertIn('彻底卸载完成', out.stdout)
+        self.assertFalse(uci.exists())
+        self.assertFalse(core.parent.exists())
+        backup, = self.root.glob('root/easytier-backups/*/config.tar.gz')
+        archived = backup.parent / 'removed-config'
+        self.assertEqual((archived / 'config/easytier').read_text(), 'old instance\n')
+        self.assertEqual((archived / 'easytier/config.toml').read_text(), 'old node\n')
 
     def uninstall_with_hook(self, hook='', setup=''):
         config = self.root / 'etc/config/easytier'

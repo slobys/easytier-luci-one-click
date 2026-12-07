@@ -96,6 +96,8 @@ sh /tmp/easytier.sh --uninstall
 
 ## 配置、失败处理与恢复
 
+要让重装不带回旧节点和实例，请选菜单 `8`，或运行 `sh /tmp/easytier-install.sh --purge` 并输入 `PURGE`。这会移走现用配置，但保留历史备份。普通卸载（菜单 `6` 或 `--uninstall`）仍保留配置。
+
 - 备份 `/etc/config/easytier` 和整个 `/etc/easytier/` 到 `/root/easytier-backups/时间.随机后缀/config.tar.gz`，备份可能含密钥，不要公开。
 - 升级已有安装时，恢复原来的开机自启开关；这不等于保证升级期间运行状态不变。
 - 安装 / 卸载失败也尽可能恢复原配置；**不保证软件包事务原子性，不自动回滚二进制或依赖**。按错误提示修复原因后重新运行。

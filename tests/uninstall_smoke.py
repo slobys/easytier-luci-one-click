@@ -88,6 +88,16 @@ for package in luci-app-easytier luci-i18n-easytier-zh-cn; do
     if installed "$package"; then exit 1; fi
 done
 sha256sum -c /tmp/before.sha256
+sh "$installer" --luci-only
+sh "$installer" --purge
+absent /etc/config/easytier
+absent /etc/easytier
+set -- /root/easytier-backups/*/removed-config
+[ "$#" -eq 1 ]
+grep -q uninstall-marker "$1/config/easytier"
+grep -q uninstall-marker "$1/easytier/config.toml"
+sh "$installer" --luci-only
+if grep -q uninstall-marker /etc/config/easytier /etc/easytier/config.toml; then exit 1; fi
 echo UNINSTALL_PASSED
 '''
     proc = subprocess.Popen(['docker', 'run', '--rm', '-it', '--name',
@@ -100,6 +110,7 @@ echo UNINSTALL_PASSED
     output = bytearray()
     prompt = '输入 REMOVE 确认：'.encode()
     sent = 0
+    purge_sent = False
     deadline = time.monotonic() + 600
     try:
         while time.monotonic() < deadline:
@@ -117,6 +128,9 @@ echo UNINSTALL_PASSED
                 if sent < output.count(prompt):
                     os.write(master, b'REMOVE\n')
                     sent += 1
+                if not purge_sent and '输入 PURGE 确认：'.encode() in output:
+                    os.write(master, b'PURGE\n')
+                    purge_sent = True
             elif proc.poll() is not None:
                 break
         else:
@@ -126,7 +140,7 @@ echo UNINSTALL_PASSED
     finally:
         os.close(master)
         args.log.write_bytes(output)
-    if code or sent != 2 or b'UNINSTALL_PASSED' not in output:
+    if code or sent != 2 or not purge_sent or b'UNINSTALL_PASSED' not in output:
         raise SystemExit(1)
     print(args.image, 'UNINSTALL_PASSED')
 
