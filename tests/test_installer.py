@@ -7,7 +7,6 @@ download transport are fixtures; these are not firmware compatibility evidence.
 import hashlib
 import json
 import os
-import pty
 import re
 import shutil
 import subprocess
@@ -80,7 +79,7 @@ class InstallerTests(unittest.TestCase):
     def save_release(self):
         (self.root / 'release.json').write_text(json.dumps(self.release, separators=(',', ':')))
 
-    def run_code(self, code, success=True, confirm_remove=False, confirmation=b'REMOVE\n'):
+    def run_code(self, code, success=True):
         setup = f'''
 PM={"opkg" if self.ext == "ipk" else "apk"}; EXT={self.ext}; ARCH=x86_64; SDK={self.sdk}
 root_only() {{ :; }}
@@ -100,22 +99,35 @@ apk() {{ if [ "$1" = version ]; then echo '<'; else touch '{self.root}/installed
         core.write_text('#!/bin/sh\necho "easytier-core 2.6.4"\n')
         core.chmod(0o755)
         command = SHELL + ['-c', f'. "{self.lib}"\n{setup}\n{code}']
-        if confirm_remove:
-            master, slave = pty.openpty()
-            try:
-                os.write(master, confirmation)
-                run = subprocess.run(command, stdin=slave, env=self.env,
-                                     text=True, capture_output=True, timeout=10)
-            finally:
-                os.close(slave)
-                os.close(master)
-        else:
-            run = subprocess.run(command, env=self.env, text=True, capture_output=True)
+        run = subprocess.run(command, stdin=subprocess.DEVNULL, env=self.env,
+                             text=True, capture_output=True, timeout=15)
         if success:
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         else:
             self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
         return run
+
+    def test_setup_installs_executable_and_can_update_managed_command(self):
+        command = self.root / 'usr/bin/et'
+        self.run_code(f'setup_command "{SCRIPT}"')
+        self.assertEqual(command.read_bytes(), SCRIPT.read_bytes())
+        self.assertTrue(os.access(command, os.X_OK))
+        self.run_code(f'setup_command "{SCRIPT}"')
+        self.assertEqual(command.read_bytes(), SCRIPT.read_bytes())
+
+    def test_setup_keeps_unrelated_command(self):
+        command = self.root / 'usr/bin/et'
+        command.write_text('existing unrelated command\n')
+        self.run_code(f'setup_command "{SCRIPT}"', False)
+        self.assertEqual(command.read_text(), 'existing unrelated command\n')
+        self.assertFalse(list(command.parent.glob('.easytier-et.*')))
+
+    def test_uninstall_commands_reject_extra_arguments(self):
+        for args in [('--install', 'purge'), ('uninstall', '--status')]:
+            result = subprocess.run(SHELL + [str(SCRIPT), *args], stdin=subprocess.DEVNULL,
+                                    text=True, capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('必须单独使用', result.stderr)
 
     def test_full_ipk_transaction(self):
         self.run_code('CORE=easytier; install_packages')
@@ -294,7 +306,7 @@ opkg() { return 0; }; CORE=none; install_packages''', False)
         stale_file.write_text('legacy config\n')
         stale_link.symlink_to('missing-target')
 
-        self.run_code('installed_version() { :; }; uninstall', confirm_remove=True)
+        self.run_code('installed_version() { :; }; uninstall')
 
         self.assertFalse(os.path.lexists(stale_file))
         self.assertFalse(os.path.lexists(stale_link))
@@ -308,8 +320,7 @@ opkg() { return 0; }; CORE=none; install_packages''', False)
         core = self.root / 'etc/easytier/config.toml'
         uci.write_text('old instance\n')
         core.write_text('old node\n')
-        out = self.run_code('installed_version() { :; }; uninstall purge',
-                            confirm_remove=True, confirmation=b'PURGE\n')
+        out = self.run_code('installed_version() { :; }; uninstall purge')
         self.assertIn('彻底卸载完成', out.stdout)
         self.assertFalse(uci.exists())
         self.assertFalse(core.parent.exists())
@@ -335,7 +346,7 @@ opkg() {{
     echo changed-by-hook > '{config}'
     {hook}
 }}
-uninstall''', success=False, confirm_remove=True)
+uninstall''', success=False)
         self.assertNotIn('卸载完成；', out.stdout)
         return out, config, self.root / 'tmp/easytier_backup'
 

@@ -14,7 +14,7 @@ class ReadmeEntrypoints(unittest.TestCase):
     def test_download_commands(self):
         blocks = re.findall(r'```sh\n(.*?)\n```', (PROJECT / 'README.md').read_text(), re.S)
         commands = [block for block in blocks if block.startswith(('wget ', 'curl '))]
-        self.assertEqual(len(commands), 6)
+        self.assertEqual(len(commands), 4)
         for command in commands:
             for mode in ['success', 'failure', 'empty', 'invalid-shell']:
                 with self.subTest(command=command.split()[0], mode=mode), tempfile.TemporaryDirectory() as temp:
@@ -22,6 +22,7 @@ class ReadmeEntrypoints(unittest.TestCase):
                     (root / 'bin').mkdir()
                     (root / 'usr/bin').mkdir(parents=True)
                     (root / 'tmp').mkdir()
+                    (root / 'root').mkdir()
                     downloader = root / 'bin/wget'
                     downloader.write_text('''#!/bin/sh
 output=
@@ -38,7 +39,7 @@ esac
                     downloader.chmod(0o755)
                     (root / 'bin/curl').symlink_to(downloader)
                     rewritten = command.replace('/tmp/', str(root / 'tmp') + '/')
-                    rewritten = rewritten.replace('/usr/bin/easytier-menu', str(root / 'usr/bin/easytier-menu'))
+                    rewritten = rewritten.replace('/root/', str(root / 'root') + '/')
                     marker = root / 'executed'
                     env = dict(os.environ, PATH=f"{root}/bin:{root}/usr/bin:" + os.environ['PATH'],
                                ET_EXECUTED=str(marker), ET_TRANSPORT_MODE=mode)
@@ -47,7 +48,7 @@ esac
                     if mode == 'success':
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertTrue(marker.exists())
-                        expected = next((flag for flag in ('--install', '--uninstall')
+                        expected = next((flag for flag in ('--install', '--uninstall', 'setup')
                                          if command.rstrip().endswith(flag)), '')
                         self.assertEqual(marker.read_text(), expected)
                     else:

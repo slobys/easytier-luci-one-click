@@ -1,9 +1,10 @@
 #!/bin/sh
 # EasyTier LuCI installer for OpenWrt / iStoreOS. POSIX sh / BusyBox ash.
+# EasyTier one-click managed command
 set -eu
 umask 077
 
-SCRIPT_VERSION=1.0.3
+SCRIPT_VERSION=1.0.4
 REPO=EasyTier/luci-app-easytier
 API=https://api.github.com/repos/$REPO
 WEB=https://github.com/$REPO
@@ -12,6 +13,9 @@ CORE=easytier
 TAG=latest
 PROXY=${EASYTIER_DOWNLOAD_PROXY:-}
 WORK=
+COMMAND_STAGE=
+COMMAND_PATH=/usr/bin/et
+COMMAND_MARKER='# EasyTier one-click managed command'
 LOCKED=0
 RESTORE=0
 BACKUP=
@@ -33,13 +37,16 @@ usage() {
     cat <<'EOF'
 EasyTier LuCI 一键安装 / 管理
   sh easytier.sh                     打开菜单
+  sh easytier.sh setup               安装或更新短命令 et
+  et install / et status             安装或查询状态
+  et uninstall / et purge            直接卸载 / 彻底卸载，无需二次确认
   sh easytier.sh --install           安装 / 升级 LuCI + 中文 + 核心
   sh easytier.sh --install --no-web  安装不含自建 Web 控制台的核心
   sh easytier.sh --luci-only         仅安装 LuCI 和中文包
   sh easytier.sh --check             查询匹配的正式 Release，不修改系统
   sh easytier.sh --status            查看安装及服务状态，不打印密钥
   sh easytier.sh --backup            备份配置到 /root/easytier-backups
-  sh easytier.sh --uninstall         备份后卸载插件及核心（需要交互确认）
+  sh easytier.sh --uninstall         卸载插件及核心，保留配置
   sh easytier.sh --purge             彻底卸载，移走现用节点和实例配置（保留备份）
 附加选项：
   --tag v2.6.4                       使用指定正式 Release
@@ -49,16 +56,18 @@ EasyTier LuCI 一键安装 / 管理
 EOF
 }
 
+ARG_COUNT=$#
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --install) ACTION=install ;;
+        install|--install) ACTION=install ;;
+        setup|--setup) [ "$ARG_COUNT" = 1 ] || die 'setup 必须单独使用。'; ACTION=setup ;;
         --luci-only) ACTION=install; CORE=none ;;
         --no-web) CORE=easytier-noweb ;;
         --check) ACTION=check ;;
-        --status) ACTION=status ;;
+        status|--status) ACTION=status ;;
         --backup) ACTION=backup ;;
-        --uninstall) ACTION=uninstall ;;
-        --purge) ACTION=purge ;;
+        uninstall|--uninstall) [ "$ARG_COUNT" = 1 ] || die 'uninstall 必须单独使用。'; ACTION=uninstall ;;
+        purge|--purge) [ "$ARG_COUNT" = 1 ] || die 'purge 必须单独使用。'; ACTION=purge ;;
         --tag) [ "$#" -ge 2 ] || die '--tag 缺少值'; TAG=$2; shift ;;
         --proxy) [ "$#" -ge 2 ] || die '--proxy 缺少值'; PROXY=$2; shift ;;
         --help|-h) usage; exit 0 ;;
@@ -96,6 +105,7 @@ cleanup() {
     fi
     if ! restore_boot_state; then warn '恢复原开机自启状态失败，请在 LuCI 核对。'; result=1; fi
     [ -z "$WORK" ] || rm -rf "$WORK"
+    [ -z "$COMMAND_STAGE" ] || rm -f "$COMMAND_STAGE"
     if [ "$LOCKED" = 1 ]; then
         rm -f "$LOCK/pid"
         rmdir "$LOCK" 2>/dev/null || :
@@ -154,6 +164,30 @@ lock() {
 }
 
 workspace() { WORK=$(mktemp -d /tmp/et-luci-install.XXXXXX) || die '无法创建临时目录。'; }
+
+setup_command() {
+    root_only
+    lock
+    source_file=$1
+    grep -Fqx -- "$COMMAND_MARKER" "$source_file" || die '请先下载完整脚本，再执行 setup。'
+    existing=$(command -v et || :)
+    if [ -n "$existing" ] && [ "$existing" != "$COMMAND_PATH" ]; then
+        die "短命令 et 已被 $existing 使用，不会覆盖。"
+    fi
+    if path_exists "$COMMAND_PATH"; then
+        if [ -L "$COMMAND_PATH" ] || [ ! -f "$COMMAND_PATH" ] ||
+            ! grep -Fqx -- "$COMMAND_MARKER" "$COMMAND_PATH"; then
+            die "$COMMAND_PATH 已存在且不是本项目管理命令，不会覆盖。"
+        fi
+    fi
+    COMMAND_STAGE=$(mktemp "${COMMAND_PATH%/*}/.easytier-et.XXXXXX") || die '无法创建命令暂存文件。'
+    if ! cp -- "$source_file" "$COMMAND_STAGE" || ! sh -n "$COMMAND_STAGE" ||
+        ! chmod 755 "$COMMAND_STAGE" || ! mv -fT "$COMMAND_STAGE" "$COMMAND_PATH"; then
+        die '安装短命令失败。'
+    fi
+    COMMAND_STAGE=
+    say '短命令已就绪：输入 et 打开菜单。'
+}
 
 fetch() {
     url=$1
@@ -438,16 +472,11 @@ purge_live_config() {
 uninstall() {
     uninstall_mode=${1:-keep}
     root_only
-    [ -t 0 ] || die '卸载必须在交互终端确认，请直接运行脚本菜单。'
     if [ "$uninstall_mode" = purge ]; then
         say '将停止并卸载 EasyTier，移走现用节点和实例配置；保留依赖及历史备份。'
-        confirm=PURGE
     else
         say '将备份并卸载 EasyTier 的 LuCI、语言包和核心；停止该服务，保留依赖及原配置。'
-        confirm=REMOVE
     fi
-    printf '输入 %s 确认：' "$confirm"; read -r reply
-    [ "$reply" = "$confirm" ] || { say '已取消。'; return 0; }
     lock
     if [ "$uninstall_mode" = purge ]; then
         if path_exists /etc/config/easytier && { [ -L /etc/config/easytier ] || [ ! -f /etc/config/easytier ]; }; then
@@ -505,9 +534,9 @@ EasyTier LuCI 管理菜单
 3. 查询正式 Release 与架构支持
 4. 查看安装 / 服务状态
 5. 备份配置
-6. 卸载（保留配置，二次确认）
+6. 卸载（立即执行，保留配置）
 7. 安装 / 升级不含自建 Web 控制台的核心 + LuCI + 中文
-8. 彻底卸载（清理现用配置，保留备份）
+8. 彻底卸载（立即执行，清理现用配置，保留备份）
 0. 退出
 EOF
     printf '请选择 [0-8]：'; read -r choice
@@ -527,6 +556,7 @@ EOF
 
 detect
 case "$ACTION" in
+    setup) setup_command "$0" ;;
     install) install_packages ;;
     check) workspace; release_info ;;
     status) status ;;
