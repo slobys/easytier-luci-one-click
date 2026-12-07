@@ -284,6 +284,8 @@ check_upstream_backups() {
 }
 
 valid_uninstall_backup() {
+    # OpenWrt's BusyBox test supports -O even when the stat applet is omitted.
+    # shellcheck disable=SC3067
     if [ -L "$1" ] || [ ! -O "$1" ]; then return 1; fi
     case "$1" in
         "$UCI_TMP_BACKUP") [ -f "$1" ] ;;
