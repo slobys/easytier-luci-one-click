@@ -14,7 +14,7 @@ class ReadmeEntrypoints(unittest.TestCase):
     def test_download_commands(self):
         blocks = re.findall(r'```sh\n(.*?)\n```', (PROJECT / 'README.md').read_text(), re.S)
         commands = [block for block in blocks if block.startswith(('wget ', 'curl '))]
-        self.assertEqual(len(commands), 5)
+        self.assertEqual(len(commands), 6)
         for command in commands:
             for mode in ['success', 'failure', 'empty', 'invalid-shell']:
                 with self.subTest(command=command.split()[0], mode=mode), tempfile.TemporaryDirectory() as temp:
@@ -47,7 +47,9 @@ esac
                     if mode == 'success':
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertTrue(marker.exists())
-                        self.assertEqual(marker.read_text(), '--install' if command.rstrip().endswith('--install') else '')
+                        expected = next((flag for flag in ('--install', '--uninstall')
+                                         if command.rstrip().endswith(flag)), '')
+                        self.assertEqual(marker.read_text(), expected)
                     else:
                         self.assertNotEqual(result.returncode, 0)
                         self.assertFalse(marker.exists())

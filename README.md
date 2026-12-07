@@ -100,9 +100,28 @@ sh /tmp/easytier.sh --uninstall
 - 升级已有安装时，恢复原来的开机自启开关；这不等于保证升级期间运行状态不变。
 - 安装 / 卸载失败也尽可能恢复原配置；**不保证软件包事务原子性，不自动回滚二进制或依赖**。按错误提示修复原因后重新运行。
 - 升级已启用的实例时，上游包的安装 / 卸载钩子可能停止或重新启动服务；不能承诺无中断升级。脚本自身不生成组网、防火墙、路由或 DNS 配置。首次安装使用上游 `enabled=0`、`web_enabled=0`。
-- 上游遗留的 `/tmp/easytier_backup`、`/tmp/et_config_backup` 会被上游安装钩子自动恢复。脚本遇到这两个路径会先停止，请核对并移走，避免旧配置覆盖。
+- 卸载成功并恢复原配置后，本次上游卸载钩子在 `/tmp` 生成的备份会移到持久备份目录下的 `upstream-uninstall/`。正常卸载后可直接重装，不需要重启或手工清理。
+- 安装发现 `/tmp/easytier_backup` 或 `/tmp/et_config_backup`（包括悬空符号链接）时会停止，不会使用或移动它们。确认卸载后，脚本会把已有的这两个路径先单独移入 `/root/easytier-backups/upstream-legacy.随机后缀/`，再执行卸载，避免被钩子覆盖；即使软件包已不在也可以清理。不解引用符号链接，也不会自动恢复任何隔离内容。
 - 使用独占锁与专用临时目录。遇到已有锁时停止，不删除其他安装任务的文件；确认没有安装进程后，才手动处理遗留 `/tmp/et-luci-install.lock`。
 - 核验软件包数据库中的实际版本、LuCI 控制器、服务文件，完整安装还执行核心 `--version`。这不表示已经完成真实组网连通性验证。
+
+### 旧版卸载后卡在重装
+
+先确认 `/etc/config/easytier` 和 `/etc/easytier/` 仍是要保留的配置。如果原配置缺失或不正确，先检查之前的持久备份，不要默认信任 `/tmp` 里的内容。确认没有其他包管理操作后，下载新版、执行卸载并在提示时输入 `REMOVE`，清理成功后再安装：
+
+```sh
+wget -O /tmp/easytier-install.sh 'https://raw.githubusercontent.com/slobys/easytier-luci-one-click/main/easytier.sh?v=1.0.2' &&
+test -s /tmp/easytier-install.sh &&
+sh /tmp/easytier-install.sh --uninstall
+```
+
+看到卸载完成后再执行：
+
+```sh
+sh /tmp/easytier-install.sh --install
+```
+
+若归档失败，先核对脚本提示的归档位置和仍留在 `/tmp` 的项目，再解决存储或权限问题；不要靠删除备份或重启来强行继续。隔离目录和持久备份都可能含组网密钥，请勿公开。
 
 手动恢复备份（将示例路径替换为你的真实备份路径；恢复会覆盖对应 EasyTier 配置）：
 
@@ -129,6 +148,10 @@ python3 tests/test_entrypoints.py
 # jsonfilter 必须可执行；也可指定包装了官方 musl loader 的 JSONFILTER_BIN
 python3 tests/test_installer.py
 TEST_SHELL='busybox ash' python3 tests/test_installer.py
+
+# 使用 firmware_smoke.py 构建的镜像和当前工作区的脚本，在 Docker 中跑卸载 → 重装
+python3 tests/uninstall_smoke.py --image easytier-smoke:ipk --log /tmp/uninstall-ipk.log
+python3 tests/uninstall_smoke.py --image easytier-smoke:apk --log /tmp/uninstall-apk.log
 ```
 
 `audit_upstream.py` 逐一校验全部上游附件与包元数据，并用宿主机 / QEMU user 执行核心版本命令；`firmware_smoke.py` 在官方 x86_64 rootfs 中测试实际安装、升级和配置保留。后者使用已校验的 GitHub 附件缓存和真实固件软件源，需要 Docker，详细参数见 `--help`。这些脚本不操作你的软路由。

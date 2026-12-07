@@ -7,6 +7,7 @@ download transport are fixtures; these are not firmware compatibility evidence.
 import hashlib
 import json
 import os
+import pty
 import re
 import shutil
 import subprocess
@@ -79,7 +80,7 @@ class InstallerTests(unittest.TestCase):
     def save_release(self):
         (self.root / 'release.json').write_text(json.dumps(self.release, separators=(',', ':')))
 
-    def run_code(self, code, success=True):
+    def run_code(self, code, success=True, confirm_remove=False):
         setup = f'''
 PM={"opkg" if self.ext == "ipk" else "apk"}; EXT={self.ext}; ARCH=x86_64; SDK={self.sdk}
 root_only() {{ :; }}
@@ -98,8 +99,18 @@ apk() {{ if [ "$1" = version ]; then echo '<'; else touch '{self.root}/installed
         core = self.root / 'usr/bin/easytier-core'
         core.write_text('#!/bin/sh\necho "easytier-core 2.6.4"\n')
         core.chmod(0o755)
-        run = subprocess.run(SHELL + ['-c', f'. "{self.lib}"\n{setup}\n{code}'],
-                             env=self.env, text=True, capture_output=True)
+        command = SHELL + ['-c', f'. "{self.lib}"\n{setup}\n{code}']
+        if confirm_remove:
+            master, slave = pty.openpty()
+            try:
+                os.write(master, b'REMOVE\n')
+                run = subprocess.run(command, stdin=slave, env=self.env,
+                                     text=True, capture_output=True, timeout=10)
+            finally:
+                os.close(slave)
+                os.close(master)
+        else:
+            run = subprocess.run(command, env=self.env, text=True, capture_output=True)
         if success:
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         else:
@@ -268,8 +279,96 @@ opkg() { return 0; }; CORE=none; install_packages''', False)
         self.assertIn('不能覆盖安装', out.stderr)
 
     def test_reject_stale_upstream_config(self):
-        (self.root / 'tmp/easytier_backup').write_text('stale')
-        self.run_code('install_packages', False)
+        stale = self.root / 'tmp/easytier_backup'
+        stale.write_text('stale')
+        out = self.run_code('install_packages', False)
+        self.assertIn('存在上游遗留配置备份', out.stderr)
+        self.assertEqual(stale.read_text(), 'stale')
+        self.assertFalse((self.root / 'installed').exists())
+
+    def test_uninstall_isolates_legacy_backups_without_any_installed_packages(self):
+        config = self.root / 'etc/config/easytier'
+        config.write_text('current config\n')
+        stale_file = self.root / 'tmp/easytier_backup'
+        stale_link = self.root / 'tmp/et_config_backup'
+        stale_file.write_text('legacy config\n')
+        stale_link.symlink_to('missing-target')
+
+        self.run_code('installed_version() { :; }; uninstall', confirm_remove=True)
+
+        self.assertFalse(os.path.lexists(stale_file))
+        self.assertFalse(os.path.lexists(stale_link))
+        archive, = self.root.glob('root/easytier-backups/upstream-legacy.*')
+        self.assertEqual((archive / stale_file.name).read_text(), 'legacy config\n')
+        self.assertEqual(os.readlink(archive / stale_link.name), 'missing-target')
+        self.assertEqual(config.read_text(), 'current config\n')
+
+    def uninstall_with_hook(self, hook='', setup=''):
+        config = self.root / 'etc/config/easytier'
+        config.write_text('original\n')
+        installed = self.root / 'app-installed'
+        installed.touch()
+        out = self.run_code(f'''
+{setup}
+installed_version() {{
+    if [ "$1" = luci-app-easytier ] && [ -f '{installed}' ]; then echo 2.6.4; fi
+}}
+opkg() {{
+    [ "$1" = remove ] && [ "$2" = luci-app-easytier ] || return 1
+    rm '{installed}'
+    cp '{config}' "$UCI_TMP_BACKUP"
+    echo changed-by-hook > '{config}'
+    {hook}
+}}
+uninstall''', success=False, confirm_remove=True)
+        self.assertNotIn('卸载完成；', out.stdout)
+        return out, config, self.root / 'tmp/easytier_backup'
+
+    def test_uninstall_removal_failure_keeps_hook_backup(self):
+        out, config, tmp = self.uninstall_with_hook('return 1')
+        self.assertIn('卸载失败', out.stderr)
+        self.assertEqual(config.read_text(), 'original\n')
+        self.assertEqual(tmp.read_text(), 'original\n')
+        self.assertFalse(list(self.root.glob('root/easytier-backups/*/upstream-uninstall')))
+
+    def test_uninstall_restore_failure_keeps_hook_backup(self):
+        out, _, tmp = self.uninstall_with_hook(setup='''
+tar() { if [ "$1" = -xzf ]; then return 1; fi; command tar "$@"; }
+''')
+        self.assertIn('卸载后恢复配置失败', out.stderr)
+        self.assertEqual(tmp.read_text(), 'original\n')
+        self.assertTrue(list(self.root.glob('root/easytier-backups/*/config.tar.gz')))
+        self.assertFalse(list(self.root.glob('root/easytier-backups/*/upstream-uninstall')))
+
+    def test_uninstall_rejects_unexpected_hook_symlink_without_moving_either_path(self):
+        out, config, tmp = self.uninstall_with_hook('ln -s nowhere "$ET_TMP_BACKUP"')
+        self.assertIn('临时备份路径异常', out.stderr)
+        self.assertEqual(config.read_text(), 'original\n')
+        self.assertEqual(tmp.read_text(), 'original\n')
+        self.assertEqual(os.readlink(self.root / 'tmp/et_config_backup'), 'nowhere')
+
+    def test_uninstall_archive_does_not_reuse_existing_destination(self):
+        out, config, tmp = self.uninstall_with_hook('''
+mkdir "$BACKUP/upstream-uninstall"
+echo keep > "$BACKUP/upstream-uninstall/easytier_backup"
+''')
+        self.assertIn('无法新建归档目录', out.stderr)
+        self.assertEqual(config.read_text(), 'original\n')
+        self.assertEqual(tmp.read_text(), 'original\n')
+        existing, = self.root.glob('root/easytier-backups/*/upstream-uninstall/easytier_backup')
+        self.assertEqual(existing.read_text(), 'keep\n')
+
+    def test_uninstall_move_failure_reports_partial_archive_and_keeps_remaining_source(self):
+        out, config, tmp = self.uninstall_with_hook('mkdir "$ET_TMP_BACKUP"', setup='''
+mv() { if [ "$2" = "$ET_TMP_BACKUP" ]; then return 1; fi; command mv "$@"; }
+''')
+        self.assertIn('归档', out.stderr)
+        self.assertIn('失败', out.stderr)
+        self.assertEqual(config.read_text(), 'original\n')
+        self.assertFalse(tmp.exists())
+        archived, = self.root.glob('root/easytier-backups/*/upstream-uninstall/easytier_backup')
+        self.assertEqual(archived.read_text(), 'original\n')
+        self.assertTrue((self.root / 'tmp/et_config_backup').is_dir())
 
     def test_failed_download(self):
         self.run_code('fetch() { return 1; }; workspace; release_info', False)
