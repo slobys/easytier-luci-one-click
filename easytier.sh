@@ -4,7 +4,7 @@
 set -eu
 umask 077
 
-SCRIPT_VERSION=1.0.4
+SCRIPT_VERSION=1.0.5
 REPO=EasyTier/luci-app-easytier
 API=https://api.github.com/repos/$REPO
 WEB=https://github.com/$REPO
@@ -38,8 +38,7 @@ usage() {
 EasyTier LuCI 一键安装 / 管理
   sh easytier.sh                     打开菜单
   sh easytier.sh setup               安装或更新短命令 et
-  et install / et status             安装或查询状态
-  et uninstall / et purge            直接卸载 / 彻底卸载，无需二次确认
+  et                                 打开菜单，选择安装、查询、备份或卸载
   sh easytier.sh --install           安装 / 升级 LuCI + 中文 + 核心
   sh easytier.sh --install --no-web  安装不含自建 Web 控制台的核心
   sh easytier.sh --luci-only         仅安装 LuCI 和中文包
@@ -57,17 +56,20 @@ EOF
 }
 
 ARG_COUNT=$#
+if [ "${0##*/}" = et ] && [ "$ARG_COUNT" -ne 0 ]; then
+    die '管理命令只需输入 et，再按菜单编号操作。'
+fi
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        install|--install) ACTION=install ;;
+        --install) ACTION=install ;;
         setup|--setup) [ "$ARG_COUNT" = 1 ] || die 'setup 必须单独使用。'; ACTION=setup ;;
         --luci-only) ACTION=install; CORE=none ;;
         --no-web) CORE=easytier-noweb ;;
         --check) ACTION=check ;;
-        status|--status) ACTION=status ;;
+        --status) ACTION=status ;;
         --backup) ACTION=backup ;;
-        uninstall|--uninstall) [ "$ARG_COUNT" = 1 ] || die 'uninstall 必须单独使用。'; ACTION=uninstall ;;
-        purge|--purge) [ "$ARG_COUNT" = 1 ] || die 'purge 必须单独使用。'; ACTION=purge ;;
+        --uninstall) [ "$ARG_COUNT" = 1 ] || die '--uninstall 必须单独使用。'; ACTION=uninstall ;;
+        --purge) [ "$ARG_COUNT" = 1 ] || die '--purge 必须单独使用。'; ACTION=purge ;;
         --tag) [ "$#" -ge 2 ] || die '--tag 缺少值'; TAG=$2; shift ;;
         --proxy) [ "$#" -ge 2 ] || die '--proxy 缺少值'; PROXY=$2; shift ;;
         --help|-h) usage; exit 0 ;;
@@ -526,7 +528,7 @@ uninstall() {
 }
 
 menu() {
-    [ -t 0 ] || { usage; die '菜单需要交互终端；请先下载脚本再运行，或使用 --install。'; }
+    [ -t 0 ] || die '菜单需要交互终端；请登录路由器后直接输入 et。'
     cat <<'EOF'
 EasyTier LuCI 管理菜单
 1. 安装 / 升级（LuCI + 中文 + 核心）

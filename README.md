@@ -12,14 +12,14 @@ wget -O /root/.et-setup.sh https://raw.githubusercontent.com/slobys/easytier-luc
 
 以后输入 **`et`** 打开菜单。第一次选 **1** 安装；装好后到路由器后台的 **VPN → EasyTier** 配置。想更新 `et` 本身，重新执行上面的命令即可。
 
-| 命令 | 用途 |
+| 菜单 | 用途 |
 | --- | --- |
-| `et install` | 安装或升级，保留原配置 |
-| `et status` | 查看安装和服务状态 |
-| `et uninstall` | 卸载插件和核心，保留现用配置 |
-| `et purge` | 彻底卸载，移走现用节点和实例；下次重装从默认配置开始 |
+| **1 / 2 / 7** | 完整安装 / 只装 LuCI / 不装核心自带的 Web 控制台 |
+| **3 / 4 / 5** | 检查架构支持 / 查看状态 / 备份配置 |
+| **6** | 卸载，保留现用配置 |
+| **8** | 彻底卸载，清掉旧节点和实例，重装从默认配置开始 |
 
-**卸载命令会立即执行，不用再输入确认词。** 历史备份保存在 `/root/easytier-backups/`，不会自动恢复，里面可能有组网密钥。不要通过 EasyTier 隧道执行卸载，否则停服务时会断开 SSH。
+选 **6** 或 **8** 后立即执行，不用输入确认词。两种方式都保留 `/root/easytier-backups/` 里的历史备份。请从局域网 SSH 卸载，不要走 EasyTier 隧道。
 
 ## 其他安装方式
 
@@ -27,12 +27,6 @@ wget -O /root/.et-setup.sh https://raw.githubusercontent.com/slobys/easytier-luc
 
 ```sh
 curl -fL https://raw.githubusercontent.com/slobys/easytier-luci-one-click/main/easytier.sh -o /root/.et-setup.sh && test -s /root/.et-setup.sh && sh /root/.et-setup.sh setup
-```
-
-**不装短命令，直接安装 EasyTier：**
-
-```sh
-wget -O /root/.et-setup.sh https://raw.githubusercontent.com/slobys/easytier-luci-one-click/main/easytier.sh && test -s /root/.et-setup.sh && sh /root/.et-setup.sh --install
 ```
 
 **Gitee 下载入口：**
@@ -49,12 +43,6 @@ Gitee 只镜像脚本；安装包仍从 EasyTier 官方 GitHub 下载。若 Gite
 git clone https://github.com/slobys/easytier-luci-one-click.git && cd easytier-luci-one-click && sh easytier.sh
 ```
 
-## 常见问题
-
-- **只装 LuCI 界面：** `et --luci-only`。已有自行上传的核心不会被替换。
-- **不需要自带的 Web 控制台：** `et install --no-web`。路由器里的 LuCI 界面仍然保留。
-- **旧版卸载后卡在重装：** 更新 `et` 后运行 `et uninstall` 归档旧临时备份，再运行 `et install`。如果原配置已经丢失，先检查以前的备份。
-- **找不到匹配的安装包：** 运行 `et --check`。脚本不强制跨架构安装，也不会替你改固件的软件源。
-- **手动备份：** 运行 `et --backup`。恢复时先用 `tar -tzf` 检查对应的 `config.tar.gz`，再按需解压到 `/`；恢复会覆盖归档中的 EasyTier 配置。
+旧版卸载后卡在重装？更新 `et` 后，先选 **6** 归档旧临时备份，再选 **1** 安装。如果想从空白配置开始，卸载时选 **8**。
 
 [更新记录](CHANGELOG.md) · [兼容性验证](docs/validation.md)

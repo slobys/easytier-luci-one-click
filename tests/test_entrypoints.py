@@ -14,7 +14,7 @@ class ReadmeEntrypoints(unittest.TestCase):
     def test_download_commands(self):
         blocks = re.findall(r'```sh\n(.*?)\n```', (PROJECT / 'README.md').read_text(), re.S)
         commands = [block for block in blocks if block.startswith(('wget ', 'curl '))]
-        self.assertEqual(len(commands), 4)
+        self.assertEqual(len(commands), 3)
         for command in commands:
             for mode in ['success', 'failure', 'empty', 'invalid-shell']:
                 with self.subTest(command=command.split()[0], mode=mode), tempfile.TemporaryDirectory() as temp:

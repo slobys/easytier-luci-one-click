@@ -123,7 +123,7 @@ apk() {{ if [ "$1" = version ]; then echo '<'; else touch '{self.root}/installed
         self.assertFalse(list(command.parent.glob('.easytier-et.*')))
 
     def test_uninstall_commands_reject_extra_arguments(self):
-        for args in [('--install', 'purge'), ('uninstall', '--status')]:
+        for args in [('--install', '--purge'), ('--uninstall', '--status')]:
             result = subprocess.run(SHELL + [str(SCRIPT), *args], stdin=subprocess.DEVNULL,
                                     text=True, capture_output=True, timeout=10)
             self.assertNotEqual(result.returncode, 0)
