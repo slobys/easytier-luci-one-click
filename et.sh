@@ -1,4 +1,6 @@
 #!/bin/sh
+# Parse the complete bootstrap before acting on a streamed download.
+(
 set -eu
 umask 077
 
@@ -22,3 +24,4 @@ if ! sh -n "$work/easytier.sh" || ! grep -Fqx '# EasyTier one-click managed comm
 fi
 sh "$work/easytier.sh" setup
 /usr/bin/et
+)
