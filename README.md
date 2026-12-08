@@ -7,11 +7,7 @@
 从局域网 SSH 登录路由器，用 root 复制执行下面这一条命令。它会安装或更新管理入口，**然后直接打开菜单**，不会自动安装 EasyTier：
 
 ```sh
-wget -O /root/.et-setup.sh \
-  https://raw.githubusercontent.com/slobys/easytier-luci-one-click/main/easytier.sh \
-  && test -s /root/.et-setup.sh \
-  && sh /root/.et-setup.sh setup \
-  && /usr/bin/et
+wget -O /root/.et https://raw.githubusercontent.com/slobys/easytier-luci-one-click/main/et.sh && [ -s /root/.et ] && sh /root/.et
 ```
 
 第一次在菜单里选 **1** 安装，装好后到路由器后台的 **VPN → EasyTier** 配置。以后输入 **`et`** 就能打开同一个菜单，无需重新下载。
