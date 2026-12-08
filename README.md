@@ -4,10 +4,10 @@
 
 ## 快速开始
 
-从局域网 SSH 登录路由器，在已进入的 Bash 终端中用 root 执行（需要 Bash 和 curl）：它会安装或更新管理入口，**然后直接打开菜单**，不会自动安装 EasyTier：
+从局域网 SSH 登录路由器，用 root 复制执行下面这一条命令。它会安装或更新管理入口，**然后直接打开菜单**，不会自动安装 EasyTier：
 
 ```sh
-bash <(curl -fsSL https://raw.githubusercontent.com/slobys/easytier-luci-one-click/main/et.sh)
+wget -O /root/.et https://raw.githubusercontent.com/slobys/easytier-luci-one-click/main/et.sh && [ -s /root/.et ] && sh /root/.et
 ```
 
 第一次在菜单里选 **1** 安装，装好后到路由器后台的 **VPN → EasyTier** 配置。以后输入 **`et`** 就能打开同一个菜单，无需重新下载。

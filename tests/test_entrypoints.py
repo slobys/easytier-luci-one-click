@@ -14,7 +14,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 class ReadmeEntrypoints(unittest.TestCase):
     def test_download_setup_and_menu(self):
         command, = re.findall(r'```sh\n(.*?)\n```', (PROJECT / 'README.md').read_text(), re.S)
-        for mode in ('success', 'outer-failure', 'outer-empty', 'outer-truncated', 'inner-failure',
+        for mode in ('success', 'outer-failure', 'outer-empty', 'inner-failure',
                      'inner-empty', 'invalid-shell', 'wrong-content', 'setup-error'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
@@ -32,15 +32,6 @@ touch "$FIXTURE/setup"
                     path.write_text(content)
                     path.chmod(0o755)
                 executable('id', '#!/bin/sh\necho 0\n')
-                executable('curl', r'''#!/bin/sh
-[ "$1" = -fsSL ] && [ "${2##*/}" = et.sh ] || exit 2
-case "$MODE" in
-    outer-failure) printf 'curl: transfer failed\n' >&2; exit 22;;
-    outer-empty) exit 0;;
-    outer-truncated) sed '$d' "$FIXTURE/bootstrap"; exit 18;;
-    *) cat "$FIXTURE/bootstrap";;
-esac
-''')
                 executable('wget', r'''#!/bin/sh
 [ "$1" = -O ] || exit 2
 case "$3" in
@@ -60,15 +51,12 @@ esac
                 env = dict(os.environ, PATH=f"{root}:" + os.environ['PATH'], FIXTURE=str(root), MODE=mode)
                 master, slave = pty.openpty()
                 try:
-                    result = subprocess.run(['/bin/bash', '-c', command],
+                    result = subprocess.run(['/bin/sh', '-c', command.replace('/root/.et', str(root / 'entry'))],
                                             stdin=slave, env=env, capture_output=True, timeout=10)
                 finally:
                     os.close(slave)
                     os.close(master)
-                if mode not in ('outer-failure', 'outer-empty'):
-                    self.assertEqual(result.returncode == 0, mode == 'success', result.stderr)
-                if mode == 'outer-failure':
-                    self.assertIn(b'curl: transfer failed', result.stderr)
+                self.assertEqual(result.returncode == 0, mode == 'success', result.stderr)
                 self.assertEqual((root / 'opened').exists(), mode == 'success')
                 self.assertFalse(list(root.glob('scratch.*')))
 
